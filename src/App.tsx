@@ -7,7 +7,13 @@ import { LoginPage } from './pages/Login/LoginPage';
 import { DashboardPage } from './pages/Dashboard/DashboardPage';
 import { StudentsPage } from './pages/Students/StudentsPage';
 import { StudentDetailPage } from './pages/Students/StudentDetailPage';
-import { ModulePlaceholder } from './components/common/ModulePlaceholder';
+import { PlansPage } from './pages/Plans/PlansPage';
+import { MembershipsPage } from './pages/Memberships/MembershipsPage';
+import { PaymentsPage } from './pages/Payments/PaymentsPage';
+import { DailyPassesPage } from './pages/DailyPasses/DailyPassesPage';
+import { AttendancePage } from './pages/Attendance/AttendancePage';
+import { ExpensesPage } from './pages/Expenses/ExpensesPage';
+import { UsersPage } from './pages/Users/UsersPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -31,71 +37,15 @@ export function App() {
                 <Route path="/" element={<DashboardPage />} />
                 <Route path="/students" element={<StudentsPage />} />
                 <Route path="/students/:id" element={<StudentDetailPage />} />
-                <Route
-                  path="/memberships"
-                  element={
-                    <ModulePlaceholder
-                      title="Membresías"
-                      description="Módulo en implementación en la Parte 3 de la Fase 8."
-                    />
-                  }
-                />
-                <Route
-                  path="/payments"
-                  element={
-                    <ModulePlaceholder
-                      title="Pagos"
-                      description="Módulo en implementación en la Parte 3 de la Fase 8."
-                    />
-                  }
-                />
-                <Route
-                  path="/daily-passes"
-                  element={
-                    <ModulePlaceholder
-                      title="Pases diarios"
-                      description="Módulo en implementación en la Parte 3 de la Fase 8."
-                    />
-                  }
-                />
-                <Route
-                  path="/plans"
-                  element={
-                    <ModulePlaceholder
-                      title="Planes"
-                      description="Módulo en implementación en la Parte 3 de la Fase 8."
-                    />
-                  }
-                />
-                <Route
-                  path="/attendance"
-                  element={
-                    <ModulePlaceholder
-                      title="Asistencia opcional"
-                      description="Módulo en implementación en la Parte 4 de la Fase 8."
-                    />
-                  }
-                />
+                <Route path="/memberships" element={<MembershipsPage />} />
+                <Route path="/payments" element={<PaymentsPage />} />
+                <Route path="/daily-passes" element={<DailyPassesPage />} />
+                <Route path="/plans" element={<PlansPage />} />
+                <Route path="/attendance" element={<AttendancePage />} />
 
                 <Route element={<ProtectedRoute allowedRoles={['OWNER']} />}>
-                  <Route
-                    path="/expenses"
-                    element={
-                      <ModulePlaceholder
-                        title="Gastos"
-                        description="Módulo en implementación en la Parte 4 de la Fase 8."
-                      />
-                    }
-                  />
-                  <Route
-                    path="/users"
-                    element={
-                      <ModulePlaceholder
-                        title="Usuarios"
-                        description="Módulo en implementación en la Parte 4 de la Fase 8."
-                      />
-                    }
-                  />
+                  <Route path="/expenses" element={<ExpensesPage />} />
+                  <Route path="/users" element={<UsersPage />} />
                 </Route>
               </Route>
             </Route>
