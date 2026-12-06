@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   CalendarCheck2,
-  ClipboardList,
   CreditCard,
   Dumbbell,
+  History,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -29,13 +29,13 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/students', label: 'Alumnos', icon: Users },
-  { to: '/memberships', label: 'Membresías', icon: ClipboardList },
   { to: '/payments', label: 'Pagos', icon: CreditCard },
   { to: '/daily-passes', label: 'Pases diarios', icon: Ticket },
   { to: '/plans', label: 'Planes', icon: Tag },
   { to: '/attendance', label: 'Asistencia', icon: CalendarCheck2 },
   { to: '/expenses', label: 'Gastos', icon: Receipt, ownerOnly: true },
   { to: '/users', label: 'Usuarios', icon: ShieldCheck, ownerOnly: true },
+  { to: '/audit', label: 'Auditoría', icon: History, ownerOnly: true },
 ];
 
 export function AppLayout() {

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Receipt } from 'lucide-react';
+import { Download, Receipt } from 'lucide-react';
 import type { ExpenseCategory } from '../../types/api';
 import { expenseService } from '../../services/expenseService';
 import { getErrorMessage } from '../../services/api';
@@ -44,6 +44,7 @@ export function ExpensesPage() {
   const [fromDate, setFromDate] = useState(firstDayOfMonthIso);
   const [toDate, setToDate] = useState(todayIso);
   const [page, setPage] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
 
   const {
@@ -99,15 +100,37 @@ export function ExpensesPage() {
     }
   };
 
+  const handleExportCsv = async () => {
+    setExporting(true);
+    setFeedback(null);
+    try {
+      await expenseService.exportCsv({
+        category: categoryFilter,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+      });
+    } catch (err) {
+      setFeedback({ tone: 'error', message: getErrorMessage(err) });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const data = expensesQuery.data;
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">Gastos administrativos</h1>
-        <p className="text-sm text-slate-500">
-          Registro y control de egresos del gimnasio (exclusivo para dueño)
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Gastos administrativos</h1>
+          <p className="text-sm text-slate-500">
+            Registro y control de egresos del gimnasio (exclusivo para dueño)
+          </p>
+        </div>
+        <Button variant="secondary" onClick={() => void handleExportCsv()} disabled={exporting}>
+          <Download className="h-4 w-4" />
+          {exporting ? 'Exportando...' : 'Exportar Excel (CSV)'}
+        </Button>
       </div>
 
       {feedback && <FeedbackBanner tone={feedback.tone} message={feedback.message} />}

@@ -4,9 +4,10 @@ import type {
   PagedResponse,
   Payment,
   Student,
+  StudentOperationalFilter,
   StudentStatus,
 } from '../types/api';
-import { apiRequest, buildQuery } from './api';
+import { apiRequest, buildQuery, downloadFile } from './api';
 
 export interface StudentPayload {
   firstName: string;
@@ -21,16 +22,35 @@ export const studentService = {
   findAll(params: {
     query?: string;
     status?: StudentStatus | '';
+    membershipFilter?: StudentOperationalFilter | '';
+    sort?: string;
     page?: number;
     size?: number;
   }): Promise<PagedResponse<Student>> {
     const qs = buildQuery({
       query: params.query,
       status: params.status,
+      membershipFilter: params.membershipFilter,
+      sort: params.sort,
       page: params.page ?? 0,
       size: params.size ?? 15,
     });
     return apiRequest<PagedResponse<Student>>(`/api/v1/students${qs}`);
+  },
+
+  exportCsv(params: {
+    query?: string;
+    status?: StudentStatus | '';
+    membershipFilter?: StudentOperationalFilter | '';
+    sort?: string;
+  }): Promise<void> {
+    const qs = buildQuery({
+      query: params.query,
+      status: params.status,
+      membershipFilter: params.membershipFilter,
+      sort: params.sort,
+    });
+    return downloadFile(`/api/v1/students/export${qs}`, 'alumnos-sportmedics.csv');
   },
 
   findById(id: number): Promise<Student> {

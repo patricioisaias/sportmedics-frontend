@@ -1,5 +1,10 @@
 export type UserRole = 'OWNER' | 'TRAINER';
 export type StudentStatus = 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+export type StudentOperationalFilter =
+  | 'EXPIRING'
+  | 'PENDING_BALANCE'
+  | 'EXPIRED'
+  | 'NO_MEMBERSHIP';
 export type MembershipStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
 export type PaymentType = 'MEMBERSHIP' | 'DAILY_PASS';
 export type PaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD' | 'OTHER';
@@ -11,6 +16,24 @@ export type ExpenseCategory =
   | 'MAINTENANCE'
   | 'SALARIES'
   | 'OTHER';
+export type AuditAction =
+  | 'USER_CREATED'
+  | 'USER_UPDATED'
+  | 'USER_STATUS_CHANGED'
+  | 'STUDENT_CREATED'
+  | 'STUDENT_UPDATED'
+  | 'STUDENT_STATUS_CHANGED'
+  | 'MEMBERSHIP_PLAN_CREATED'
+  | 'MEMBERSHIP_PLAN_UPDATED'
+  | 'MEMBERSHIP_CREATED'
+  | 'MEMBERSHIP_RENEWED'
+  | 'MEMBERSHIP_CANCELLED'
+  | 'DAILY_PASS_PLAN_CREATED'
+  | 'DAILY_PASS_PLAN_UPDATED'
+  | 'PAYMENT_REGISTERED'
+  | 'PAYMENT_VOIDED'
+  | 'EXPENSE_REGISTERED'
+  | 'ATTENDANCE_REGISTERED';
 
 export interface ApiErrorPayload {
   timestamp?: string;
@@ -57,6 +80,19 @@ export interface UserItem {
   updatedAt: string;
 }
 
+export interface StudentMembershipSummary {
+  id: number;
+  planId: number;
+  planNameSnapshot: string;
+  startDate: string;
+  endDate: string;
+  price: number;
+  paidAmount: number;
+  balance: number;
+  status: MembershipStatus;
+  expiringSoon: boolean;
+}
+
 export interface Student {
   id: number;
   firstName: string;
@@ -68,6 +104,8 @@ export interface Student {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+  latestMembership: StudentMembershipSummary | null;
+  totalPendingBalance: number;
 }
 
 export interface MembershipPlan {
@@ -153,6 +191,18 @@ export interface Expense {
   expenseDate: string;
   registeredById: number;
   registeredByName: string;
+  createdAt: string;
+}
+
+export interface AuditLogItem {
+  id: number;
+  action: AuditAction;
+  entityName: string;
+  entityId: number;
+  details: string | null;
+  userId: number | null;
+  username: string | null;
+  userFullName: string;
   createdAt: string;
 }
 

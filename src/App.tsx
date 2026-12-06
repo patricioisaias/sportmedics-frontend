@@ -14,6 +14,7 @@ import { DailyPassesPage } from './pages/DailyPasses/DailyPassesPage';
 import { AttendancePage } from './pages/Attendance/AttendancePage';
 import { ExpensesPage } from './pages/Expenses/ExpensesPage';
 import { UsersPage } from './pages/Users/UsersPage';
+import { AuditLogsPage } from './pages/Audit/AuditLogsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -46,6 +47,7 @@ export function App() {
                 <Route element={<ProtectedRoute allowedRoles={['OWNER']} />}>
                   <Route path="/expenses" element={<ExpensesPage />} />
                   <Route path="/users" element={<UsersPage />} />
+                  <Route path="/audit" element={<AuditLogsPage />} />
                 </Route>
               </Route>
             </Route>

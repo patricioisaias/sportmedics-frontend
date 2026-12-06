@@ -1,9 +1,20 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Mail, Pencil, Phone } from 'lucide-react';
+import {
+  ArrowLeft,
+  CalendarCheck2,
+  CreditCard,
+  Mail,
+  MessageCircle,
+  Pencil,
+  Phone,
+  RefreshCw,
+} from 'lucide-react';
 import type { MembershipStatus, PaymentStatus, StudentStatus } from '../../types/api';
 import { studentService, type StudentPayload } from '../../services/studentService';
+import { planService } from '../../services/planService';
+import { attendanceService } from '../../services/attendanceService';
 import { getErrorMessage } from '../../services/api';
 import {
   MEMBERSHIP_STATUS_LABELS,
@@ -11,6 +22,7 @@ import {
   PAYMENT_STATUS_LABELS,
   PAYMENT_TYPE_LABELS,
   STUDENT_STATUS_LABELS,
+  buildStudentWhatsAppUrl,
   formatCLP,
   formatDate,
   formatDateTime,
@@ -21,6 +33,7 @@ import { Card } from '../../components/ui/Card';
 import { EmptyState, FeedbackBanner, LoadingState } from '../../components/ui/FeedbackBanner';
 import { Pagination } from '../../components/ui/Pagination';
 import { StudentFormModal } from './StudentFormModal';
+import { StudentMembershipModal, StudentQuickPayModal } from './StudentActionModals';
 
 type DetailTab = 'memberships' | 'payments' | 'attendances';
 
@@ -50,12 +63,19 @@ export function StudentDetailPage() {
   const [paymentsPage, setPaymentsPage] = useState(0);
   const [attendancesPage, setAttendancesPage] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
+  const [membershipModalMode, setMembershipModalMode] = useState<'contract' | 'renew' | null>(null);
+  const [payOpen, setPayOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
 
   const studentQuery = useQuery({
     queryKey: ['student', studentId],
     queryFn: () => studentService.findById(studentId),
     enabled: Number.isFinite(studentId) && studentId > 0,
+  });
+
+  const activePlansQuery = useQuery({
+    queryKey: ['membership-plans', true],
+    queryFn: () => planService.findMembershipPlans(true),
   });
 
   const membershipsQuery = useQuery({
@@ -76,11 +96,19 @@ export function StudentDetailPage() {
     enabled: tab === 'attendances' && Number.isFinite(studentId) && studentId > 0,
   });
 
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ['student', studentId] });
+    void queryClient.invalidateQueries({ queryKey: ['students'] });
+    void queryClient.invalidateQueries({ queryKey: ['memberships'] });
+    void queryClient.invalidateQueries({ queryKey: ['payments'] });
+    void queryClient.invalidateQueries({ queryKey: ['attendances'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  };
+
   const updateMutation = useMutation({
     mutationFn: (payload: StudentPayload) => studentService.update(studentId, payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['student', studentId] });
-      void queryClient.invalidateQueries({ queryKey: ['students'] });
+      invalidateAll();
       setFeedback({ tone: 'success', message: 'Ficha del alumno actualizada.' });
     },
   });
@@ -88,12 +116,20 @@ export function StudentDetailPage() {
   const statusMutation = useMutation({
     mutationFn: (status: StudentStatus) => studentService.changeStatus(studentId, status),
     onSuccess: (updated) => {
-      void queryClient.invalidateQueries({ queryKey: ['student', studentId] });
-      void queryClient.invalidateQueries({ queryKey: ['students'] });
+      invalidateAll();
       setFeedback({
         tone: 'success',
         message: `Estado actualizado a ${STUDENT_STATUS_LABELS[updated.status]}.`,
       });
+    },
+    onError: (err) => setFeedback({ tone: 'error', message: getErrorMessage(err) }),
+  });
+
+  const attendanceMutation = useMutation({
+    mutationFn: () => attendanceService.register({ studentId }),
+    onSuccess: () => {
+      invalidateAll();
+      setFeedback({ tone: 'success', message: 'Asistencia de hoy registrada.' });
     },
     onError: (err) => setFeedback({ tone: 'error', message: getErrorMessage(err) }),
   });
@@ -111,6 +147,8 @@ export function StudentDetailPage() {
   }
 
   const student = studentQuery.data;
+  const latest = student.latestMembership;
+  const whatsappUrl = buildStudentWhatsAppUrl(student);
 
   return (
     <div className="space-y-5">
@@ -140,9 +178,9 @@ export function StudentDetailPage() {
 
       {feedback && <FeedbackBanner tone={feedback.tone} message={feedback.message} />}
 
-      {/* Tarjeta principal del alumno */}
+      {/* Tarjeta principal del alumno + acciones rápidas */}
       <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl font-bold text-slate-900">
@@ -168,6 +206,76 @@ export function StudentDetailPage() {
                 <strong>Observaciones:</strong> {student.notes}
               </p>
             )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {latest && latest.balance > 0 && (
+              <Button size="sm" onClick={() => setPayOpen(true)}>
+                <CreditCard className="h-3.5 w-3.5" />
+                Pagar ({formatCLP(latest.balance)})
+              </Button>
+            )}
+            {student.status === 'ACTIVE' && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setMembershipModalMode(latest ? 'renew' : 'contract')}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                {latest ? 'Renovar membresía' : 'Contratar membresía'}
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={attendanceMutation.isPending}
+              onClick={() => attendanceMutation.mutate()}
+            >
+              <CalendarCheck2 className="h-3.5 w-3.5" />
+              Marcar asistencia
+            </Button>
+            {whatsappUrl && (
+              <a href={whatsappUrl} target="_blank" rel="noreferrer">
+                <Button variant="secondary" size="sm">
+                  <MessageCircle className="h-3.5 w-3.5 text-emerald-700" />
+                  WhatsApp
+                </Button>
+              </a>
+            )}
+          </div>
+        </div>
+
+        {/* Resumen rápido de membresía y saldo */}
+        <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+          <div className="rounded-lg bg-slate-50 px-3.5 py-2.5">
+            <p className="text-[11px] font-medium uppercase text-slate-500">Membresía actual</p>
+            {latest ? (
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-semibold text-slate-900">{latest.planNameSnapshot}</span>
+                {latest.price === 0 && <Badge tone="sky">Becado</Badge>}
+                <Badge tone={latest.expiringSoon ? 'amber' : MEMBERSHIP_TONE[latest.status]}>
+                  {latest.expiringSoon ? 'Por vencer' : MEMBERSHIP_STATUS_LABELS[latest.status]}
+                </Badge>
+                <span className="text-xs text-slate-500">
+                  ({formatDate(latest.startDate)} – {formatDate(latest.endDate)})
+                </span>
+              </div>
+            ) : (
+              <p className="mt-1 text-sm italic text-slate-500">Sin membresía contratada</p>
+            )}
+          </div>
+
+          <div className="rounded-lg bg-slate-50 px-3.5 py-2.5">
+            <p className="text-[11px] font-medium uppercase text-slate-500">Saldo pendiente total</p>
+            <p
+              className={`mt-1 text-lg font-bold ${
+                student.totalPendingBalance > 0 ? 'text-amber-700' : 'text-emerald-700'
+              }`}
+            >
+              {student.totalPendingBalance > 0
+                ? formatCLP(student.totalPendingBalance)
+                : '$0 (Al día)'}
+            </p>
           </div>
         </div>
       </Card>
@@ -198,7 +306,6 @@ export function StudentDetailPage() {
         </nav>
       </div>
 
-      {/* Contenido de pestaña */}
       {tab === 'memberships' && (
         <Card className="overflow-hidden">
           {membershipsQuery.isLoading ? (
@@ -345,8 +452,26 @@ export function StudentDetailPage() {
         open={editOpen}
         student={student}
         onClose={() => setEditOpen(false)}
-        onSave={async (payload) => {
-          await updateMutation.mutateAsync(payload);
+        onSave={async (payload) => updateMutation.mutateAsync(payload)}
+      />
+
+      <StudentMembershipModal
+        student={membershipModalMode ? student : null}
+        mode={membershipModalMode ?? 'contract'}
+        plans={activePlansQuery.data ?? []}
+        onClose={() => setMembershipModalMode(null)}
+        onSuccess={(msg) => {
+          invalidateAll();
+          setFeedback({ tone: 'success', message: msg });
+        }}
+      />
+
+      <StudentQuickPayModal
+        student={payOpen ? student : null}
+        onClose={() => setPayOpen(false)}
+        onSuccess={(msg) => {
+          invalidateAll();
+          setFeedback({ tone: 'success', message: msg });
         }}
       />
     </div>

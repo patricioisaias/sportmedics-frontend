@@ -1,17 +1,34 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Pencil, Plus, Search } from 'lucide-react';
-import type { Student, StudentStatus } from '../../types/api';
+import {
+  CreditCard,
+  Download,
+  Eye,
+  MessageCircle,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
+import type { Student, StudentOperationalFilter, StudentStatus } from '../../types/api';
 import { studentService, type StudentPayload } from '../../services/studentService';
+import { planService } from '../../services/planService';
 import { getErrorMessage } from '../../services/api';
-import { STUDENT_STATUS_LABELS, formatDate } from '../../utils/format';
+import {
+  MEMBERSHIP_STATUS_LABELS,
+  STUDENT_STATUS_LABELS,
+  buildStudentWhatsAppUrl,
+  formatCLP,
+  formatDate,
+} from '../../utils/format';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState, FeedbackBanner, LoadingState } from '../../components/ui/FeedbackBanner';
 import { Pagination } from '../../components/ui/Pagination';
 import { StudentFormModal } from './StudentFormModal';
+import { StudentMembershipModal, StudentQuickPayModal } from './StudentActionModals';
 
 const STATUS_TONE: Record<StudentStatus, BadgeTone> = {
   ACTIVE: 'emerald',
@@ -19,15 +36,50 @@ const STATUS_TONE: Record<StudentStatus, BadgeTone> = {
   SUSPENDED: 'rose',
 };
 
+const OPERATIONAL_CHIPS: Array<{ value: StudentOperationalFilter | ''; label: string }> = [
+  { value: '', label: 'Todos' },
+  { value: 'EXPIRING', label: 'Por vencer (7d)' },
+  { value: 'PENDING_BALANCE', label: 'Con saldo pendiente' },
+  { value: 'EXPIRED', label: 'Vencidos' },
+  { value: 'NO_MEMBERSHIP', label: 'Sin membresía' },
+];
+
+const SORT_OPTIONS = [
+  { value: 'lastName,asc', label: 'Apellido (A → Z)' },
+  { value: 'lastName,desc', label: 'Apellido (Z → A)' },
+  { value: 'firstName,asc', label: 'Nombre (A → Z)' },
+  { value: 'firstName,desc', label: 'Nombre (Z → A)' },
+  { value: 'registrationDate,desc', label: 'Inscripción (más reciente)' },
+  { value: 'registrationDate,asc', label: 'Inscripción (más antiguo)' },
+];
+
 export function StudentsPage() {
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const initialFilter = (searchParams.get('filter') ?? '') as StudentOperationalFilter | '';
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StudentStatus | ''>('');
+  const [membershipFilter, setMembershipFilter] = useState<StudentOperationalFilter | ''>(initialFilter);
+  const [sort, setSort] = useState('lastName,asc');
   const [page, setPage] = useState(0);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
+  const [membershipTarget, setMembershipTarget] = useState<{
+    student: Student;
+    mode: 'contract' | 'renew';
+  } | null>(null);
+  const [payTarget, setPayTarget] = useState<Student | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    const paramFilter = (searchParams.get('filter') ?? '') as StudentOperationalFilter | '';
+    setMembershipFilter(paramFilter);
+    setPage(0);
+  }, [searchParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -38,15 +90,29 @@ export function StudentsPage() {
   }, [searchInput]);
 
   const studentsQuery = useQuery({
-    queryKey: ['students', debouncedQuery, statusFilter, page],
+    queryKey: ['students', debouncedQuery, statusFilter, membershipFilter, sort, page],
     queryFn: () =>
       studentService.findAll({
         query: debouncedQuery || undefined,
         status: statusFilter,
+        membershipFilter,
+        sort,
         page,
         size: 15,
       }),
   });
+
+  const activePlansQuery = useQuery({
+    queryKey: ['membership-plans', true],
+    queryFn: () => planService.findMembershipPlans(true),
+  });
+
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ['students'] });
+    void queryClient.invalidateQueries({ queryKey: ['memberships'] });
+    void queryClient.invalidateQueries({ queryKey: ['payments'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  };
 
   const saveMutation = useMutation({
     mutationFn: async (payload: StudentPayload) => {
@@ -56,8 +122,7 @@ export function StudentsPage() {
       return studentService.create(payload);
     },
     onSuccess: (saved) => {
-      void queryClient.invalidateQueries({ queryKey: ['students'] });
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      invalidateAll();
       setFeedback({
         tone: 'success',
         message: editingStudent
@@ -71,26 +136,40 @@ export function StudentsPage() {
     mutationFn: ({ id, status }: { id: number; status: StudentStatus }) =>
       studentService.changeStatus(id, status),
     onSuccess: (saved) => {
-      void queryClient.invalidateQueries({ queryKey: ['students'] });
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      invalidateAll();
       setFeedback({
         tone: 'success',
         message: `Estado de ${saved.firstName} ${saved.lastName} cambiado a ${STUDENT_STATUS_LABELS[saved.status]}.`,
       });
     },
-    onError: (err) => {
-      setFeedback({ tone: 'error', message: getErrorMessage(err) });
-    },
+    onError: (err) => setFeedback({ tone: 'error', message: getErrorMessage(err) }),
   });
 
-  const openCreate = () => {
-    setEditingStudent(null);
-    setModalOpen(true);
+  const handleFilterChip = (next: StudentOperationalFilter | '') => {
+    setMembershipFilter(next);
+    setPage(0);
+    if (next) {
+      setSearchParams({ filter: next });
+    } else {
+      setSearchParams({});
+    }
   };
 
-  const openEdit = (student: Student) => {
-    setEditingStudent(student);
-    setModalOpen(true);
+  const handleExportCsv = async () => {
+    setExporting(true);
+    setFeedback(null);
+    try {
+      await studentService.exportCsv({
+        query: debouncedQuery || undefined,
+        status: statusFilter,
+        membershipFilter,
+        sort,
+      });
+    } catch (err) {
+      setFeedback({ tone: 'error', message: getErrorMessage(err, 'Error al exportar CSV') });
+    } finally {
+      setExporting(false);
+    }
   };
 
   const data = studentsQuery.data;
@@ -99,23 +178,55 @@ export function StudentsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Alumnos</h1>
+          <h1 className="text-xl font-bold text-slate-900">Alumnos y membresías</h1>
           <p className="text-sm text-slate-500">
-            Registro, búsqueda rápida y estado administrativo (sin borrado físico)
+            Centro operativo: consulta estado de membresía, saldos pendientes, cobra, renueva o contacta por WhatsApp
           </p>
         </div>
-        <Button onClick={openCreate}>
-          <Plus className="h-4 w-4" />
-          Nuevo alumno
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => void handleExportCsv()} disabled={exporting}>
+            <Download className="h-4 w-4" />
+            {exporting ? 'Exportando...' : 'Exportar Excel (CSV)'}
+          </Button>
+          <Button
+            onClick={() => {
+              setEditingStudent(null);
+              setModalOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            Nuevo alumno
+          </Button>
+        </div>
       </div>
 
       {feedback && <FeedbackBanner tone={feedback.tone} message={feedback.message} />}
 
-      {/* Filtros */}
+      {/* Chips operativos */}
+      <div className="flex flex-wrap gap-2">
+        {OPERATIONAL_CHIPS.map((chip) => {
+          const active = membershipFilter === chip.value;
+          return (
+            <button
+              key={chip.label}
+              type="button"
+              onClick={() => handleFilterChip(chip.value)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                active
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-white text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {chip.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Buscador, estado y ordenamiento */}
       <Card className="p-4">
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <div className="relative flex-1">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+          <div className="relative md:col-span-6">
             <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
             <input
               type="text"
@@ -125,23 +236,45 @@ export function StudentsPage() {
               className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-emerald-600 focus:outline-none"
             />
           </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value as StudentStatus | '');
-              setPage(0);
-            }}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-emerald-600 focus:outline-none"
-          >
-            <option value="">Todos los estados</option>
-            <option value="ACTIVE">Activos</option>
-            <option value="INACTIVE">Inactivos</option>
-            <option value="SUSPENDED">Suspendidos</option>
-          </select>
+
+          <div className="md:col-span-3">
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as StudentStatus | '');
+                setPage(0);
+              }}
+              aria-label="Filtrar por estado administrativo"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="">Estado: Todos</option>
+              <option value="ACTIVE">Activos</option>
+              <option value="INACTIVE">Inactivos</option>
+              <option value="SUSPENDED">Suspendidos</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-3">
+            <select
+              value={sort}
+              onChange={(e) => {
+                setSort(e.target.value);
+                setPage(0);
+              }}
+              aria-label="Ordenar alumnos"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700"
+            >
+              {SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  Orden: {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </Card>
 
-      {/* Tabla */}
+      {/* Tabla unificada */}
       <Card className="overflow-hidden">
         {studentsQuery.isLoading ? (
           <LoadingState label="Cargando alumnos..." />
@@ -152,7 +285,7 @@ export function StudentsPage() {
         ) : !data || data.content.length === 0 ? (
           <EmptyState
             title="No se encontraron alumnos"
-            description="Prueba con otro término de búsqueda o registra un nuevo alumno."
+            description="Prueba cambiando el filtro operativo o el término de búsqueda."
           />
         ) : (
           <>
@@ -161,73 +294,153 @@ export function StudentsPage() {
                 <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-4 py-3">Alumno</th>
-                    <th className="px-4 py-3">Teléfono</th>
-                    <th className="hidden px-4 py-3 md:table-cell">Inscripción</th>
+                    <th className="px-4 py-3">Membresía actual</th>
+                    <th className="px-4 py-3">Saldo</th>
                     <th className="px-4 py-3">Estado</th>
-                    <th className="px-4 py-3 text-right">Acciones</th>
+                    <th className="px-4 py-3 text-right">Acciones rápidas</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
-                  {data.content.map((student) => (
-                    <tr key={student.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3">
-                        <Link
-                          to={`/students/${student.id}`}
-                          className="font-medium text-slate-900 hover:text-emerald-700"
-                        >
-                          {student.firstName} {student.lastName}
-                        </Link>
-                        {student.email && (
-                          <p className="text-xs text-slate-500">{student.email}</p>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-slate-700">{student.phone}</td>
-                      <td className="hidden px-4 py-3 text-slate-600 md:table-cell">
-                        {formatDate(student.registrationDate)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <Badge tone={STATUS_TONE[student.status]}>
-                            {STUDENT_STATUS_LABELS[student.status]}
-                          </Badge>
-                          <select
-                            aria-label={`Cambiar estado de ${student.firstName}`}
-                            value={student.status}
-                            disabled={statusMutation.isPending}
-                            onChange={(e) =>
-                              statusMutation.mutate({
-                                id: student.id,
-                                status: e.target.value as StudentStatus,
-                              })
-                            }
-                            className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-600 hover:border-slate-300"
+                  {data.content.map((student) => {
+                    const m = student.latestMembership;
+                    const whatsappUrl = buildStudentWhatsAppUrl(student);
+
+                    return (
+                      <tr key={student.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3">
+                          <Link
+                            to={`/students/${student.id}`}
+                            className="font-semibold text-slate-900 hover:text-emerald-700"
                           >
-                            <option value="ACTIVE">Activo</option>
-                            <option value="INACTIVE">Inactivo</option>
-                            <option value="SUSPENDED">Suspendido</option>
-                          </select>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex justify-end gap-1.5">
-                          <Link to={`/students/${student.id}`}>
-                            <Button variant="ghost" size="sm" title="Ver ficha e historial">
-                              <Eye className="h-4 w-4" />
-                              <span className="hidden sm:inline">Ficha</span>
-                            </Button>
+                            {student.firstName} {student.lastName}
                           </Link>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openEdit(student)}
-                            title="Editar"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                          <p className="text-xs text-slate-500">
+                            {student.phone} · Inscrito {formatDate(student.registrationDate)}
+                          </p>
+                        </td>
+
+                        <td className="px-4 py-3">
+                          {m ? (
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium text-slate-800">{m.planNameSnapshot}</span>
+                                {m.price === 0 && <Badge tone="sky">Becado</Badge>}
+                                {m.expiringSoon ? (
+                                  <Badge tone="amber">Por vencer</Badge>
+                                ) : (
+                                  <Badge tone={m.status === 'ACTIVE' ? 'emerald' : 'rose'}>
+                                    {MEMBERSHIP_STATUS_LABELS[m.status]}
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-xs text-slate-500">
+                                Hasta {formatDate(m.endDate)}
+                              </p>
+                            </div>
+                          ) : (
+                            <span className="text-xs italic text-slate-400">Sin membresía</span>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-3">
+                          {student.totalPendingBalance > 0 ? (
+                            <span className="font-semibold text-amber-700">
+                              {formatCLP(student.totalPendingBalance)}
+                            </span>
+                          ) : (
+                            <span className="text-xs font-medium text-emerald-700">Al día</span>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1.5">
+                            <Badge tone={STATUS_TONE[student.status]}>
+                              {STUDENT_STATUS_LABELS[student.status]}
+                            </Badge>
+                            <select
+                              aria-label={`Cambiar estado de ${student.firstName}`}
+                              value={student.status}
+                              disabled={statusMutation.isPending}
+                              onChange={(e) =>
+                                statusMutation.mutate({
+                                  id: student.id,
+                                  status: e.target.value as StudentStatus,
+                                })
+                              }
+                              className="rounded border border-slate-200 bg-white px-1 py-0.5 text-[11px] text-slate-600"
+                            >
+                              <option value="ACTIVE">Activo</option>
+                              <option value="INACTIVE">Inactivo</option>
+                              <option value="SUSPENDED">Suspendido</option>
+                            </select>
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap justify-end gap-1">
+                            {m && m.balance > 0 && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => setPayTarget(student)}
+                                title="Registrar pago de saldo"
+                              >
+                                <CreditCard className="h-3.5 w-3.5 text-emerald-700" />
+                                Pagar
+                              </Button>
+                            )}
+
+                            {student.status === 'ACTIVE' && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  setMembershipTarget({
+                                    student,
+                                    mode: m ? 'renew' : 'contract',
+                                  })
+                                }
+                                title={m ? 'Renovar membresía' : 'Contratar membresía'}
+                              >
+                                <RefreshCw className="h-3.5 w-3.5" />
+                                <span className="hidden xl:inline">{m ? 'Renovar' : 'Contratar'}</span>
+                              </Button>
+                            )}
+
+                            {whatsappUrl && (
+                              <a
+                                href={whatsappUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Enviar recordatorio por WhatsApp"
+                                className="inline-flex items-center justify-center rounded-lg px-2 py-1.5 text-emerald-700 hover:bg-emerald-50"
+                              >
+                                <MessageCircle className="h-4 w-4" />
+                              </a>
+                            )}
+
+                            <Link to={`/students/${student.id}`}>
+                              <Button variant="ghost" size="sm" title="Ver ficha completa">
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                            </Link>
+
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setEditingStudent(student);
+                                setModalOpen(true);
+                              }}
+                              title="Editar datos"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -239,9 +452,32 @@ export function StudentsPage() {
       <StudentFormModal
         open={modalOpen}
         student={editingStudent}
+        plans={activePlansQuery.data ?? []}
         onClose={() => setModalOpen(false)}
-        onSave={async (payload) => {
-          await saveMutation.mutateAsync(payload);
+        onSave={async (payload) => saveMutation.mutateAsync(payload)}
+        onQuickOnboardingComplete={(msg) => {
+          invalidateAll();
+          setFeedback({ tone: 'success', message: msg });
+        }}
+      />
+
+      <StudentMembershipModal
+        student={membershipTarget?.student ?? null}
+        mode={membershipTarget?.mode ?? 'contract'}
+        plans={activePlansQuery.data ?? []}
+        onClose={() => setMembershipTarget(null)}
+        onSuccess={(msg) => {
+          invalidateAll();
+          setFeedback({ tone: 'success', message: msg });
+        }}
+      />
+
+      <StudentQuickPayModal
+        student={payTarget}
+        onClose={() => setPayTarget(null)}
+        onSuccess={(msg) => {
+          invalidateAll();
+          setFeedback({ tone: 'success', message: msg });
         }}
       />
     </div>

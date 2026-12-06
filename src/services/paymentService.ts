@@ -5,7 +5,7 @@ import type {
   PaymentStatus,
   PaymentType,
 } from '../types/api';
-import { apiRequest, buildQuery } from './api';
+import { apiRequest, buildQuery, downloadFile } from './api';
 
 export interface RegisterPaymentPayload {
   type: PaymentType;
@@ -57,5 +57,22 @@ export const paymentService = {
       method: 'POST',
       body: { reason },
     });
+  },
+
+  exportCsv(params: {
+    type?: PaymentType | '';
+    status?: PaymentStatus | '';
+    method?: PaymentMethod | '';
+    fromDate?: string;
+    toDate?: string;
+  }): Promise<void> {
+    const qs = buildQuery({
+      type: params.type,
+      status: params.status,
+      method: params.method,
+      fromDate: params.fromDate,
+      toDate: params.toDate,
+    });
+    return downloadFile(`/api/v1/payments/export${qs}`, 'pagos-sportmedics.csv');
   },
 };

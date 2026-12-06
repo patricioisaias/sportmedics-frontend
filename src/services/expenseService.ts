@@ -1,5 +1,5 @@
 import type { Expense, ExpenseCategory, PagedResponse } from '../types/api';
-import { apiRequest, buildQuery } from './api';
+import { apiRequest, buildQuery, downloadFile } from './api';
 
 export interface RegisterExpensePayload {
   description: string;
@@ -31,5 +31,18 @@ export const expenseService = {
       method: 'POST',
       body: payload,
     });
+  },
+
+  exportCsv(params: {
+    category?: ExpenseCategory | '';
+    fromDate?: string;
+    toDate?: string;
+  }): Promise<void> {
+    const qs = buildQuery({
+      category: params.category,
+      fromDate: params.fromDate,
+      toDate: params.toDate,
+    });
+    return downloadFile(`/api/v1/expenses/export${qs}`, 'gastos-sportmedics.csv');
   },
 };

@@ -1,9 +1,11 @@
 import type {
+  AuditAction,
   ExpenseCategory,
   MembershipStatus,
   PaymentMethod,
   PaymentStatus,
   PaymentType,
+  Student,
   StudentStatus,
   UserRole,
 } from '../types/api';
@@ -91,3 +93,46 @@ export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   SALARIES: 'Sueldos',
   OTHER: 'Otros',
 };
+
+export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
+  USER_CREATED: 'Usuario creado',
+  USER_UPDATED: 'Usuario editado',
+  USER_STATUS_CHANGED: 'Estado de usuario',
+  STUDENT_CREATED: 'Alumno creado',
+  STUDENT_UPDATED: 'Alumno editado',
+  STUDENT_STATUS_CHANGED: 'Estado de alumno',
+  MEMBERSHIP_PLAN_CREATED: 'Plan de membresía creado',
+  MEMBERSHIP_PLAN_UPDATED: 'Plan de membresía editado',
+  MEMBERSHIP_CREATED: 'Membresía contratada',
+  MEMBERSHIP_RENEWED: 'Membresía renovada',
+  MEMBERSHIP_CANCELLED: 'Membresía cancelada',
+  DAILY_PASS_PLAN_CREATED: 'Plan pase diario creado',
+  DAILY_PASS_PLAN_UPDATED: 'Plan pase diario editado',
+  PAYMENT_REGISTERED: 'Pago registrado',
+  PAYMENT_VOIDED: 'Pago anulado',
+  EXPENSE_REGISTERED: 'Gasto registrado',
+  ATTENDANCE_REGISTERED: 'Asistencia registrada',
+};
+
+export function buildStudentWhatsAppUrl(student: Student): string | null {
+  const digits = student.phone.replace(/\D/g, '');
+  if (digits.length < 8) return null;
+  const internationalPhone = digits.startsWith('56')
+    ? digits
+    : digits.length === 9 && digits.startsWith('9')
+      ? `56${digits}`
+      : digits.length === 8
+        ? `569${digits}`
+        : digits;
+
+  let message = `Hola ${student.firstName}, te escribimos desde Sportmedics.`;
+  if (student.totalPendingBalance > 0) {
+    message = `Hola ${student.firstName}, te saludamos desde Sportmedics. Te recordamos que tienes un saldo pendiente de ${formatCLP(student.totalPendingBalance)} en tu mensualidad.`;
+  } else if (student.latestMembership?.expiringSoon) {
+    message = `Hola ${student.firstName}, te saludamos desde Sportmedics. Tu plan ${student.latestMembership.planNameSnapshot} vence el ${formatDate(student.latestMembership.endDate)}. ¡Avísanos si deseas renovarlo!`;
+  } else if (student.latestMembership?.status === 'EXPIRED') {
+    message = `Hola ${student.firstName}, te saludamos desde Sportmedics. Tu mensualidad venció el ${formatDate(student.latestMembership.endDate)}. ¡Te esperamos cuando quieras renovar!`;
+  }
+
+  return `https://wa.me/${internationalPhone}?text=${encodeURIComponent(message)}`;
+}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Plus } from 'lucide-react';
+import { Ban, Download, Plus } from 'lucide-react';
 import type {
   Membership,
   Payment,
@@ -47,6 +47,7 @@ export function PaymentsPage() {
 
   const [registerOpen, setRegisterOpen] = useState(false);
   const [voidTarget, setVoidTarget] = useState<Payment | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const paymentsQuery = useQuery({
     queryKey: ['payments', typeFilter, statusFilter, methodFilter, fromDate, toDate, page],
@@ -79,6 +80,24 @@ export function PaymentsPage() {
     void queryClient.invalidateQueries({ queryKey: ['student'] });
   };
 
+  const handleExportCsv = async () => {
+    setExporting(true);
+    setFeedback(null);
+    try {
+      await paymentService.exportCsv({
+        type: typeFilter,
+        status: statusFilter,
+        method: methodFilter,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+      });
+    } catch (err) {
+      setFeedback({ tone: 'error', message: getErrorMessage(err) });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const data = paymentsQuery.data;
 
   return (
@@ -91,6 +110,12 @@ export function PaymentsPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {isOwner && (
+            <Button variant="secondary" size="sm" onClick={() => void handleExportCsv()} disabled={exporting}>
+              <Download className="h-4 w-4" />
+              {exporting ? 'Exportando...' : 'Exportar CSV'}
+            </Button>
+          )}
           <Link to="/daily-passes">
             <Button variant="secondary" size="sm">
               Vender pase diario

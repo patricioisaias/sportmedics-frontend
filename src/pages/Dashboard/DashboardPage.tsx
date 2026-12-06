@@ -96,12 +96,14 @@ function TrainerOperationalDashboard() {
           value={String(data.activeStudents)}
           subtitle={`De ${data.totalStudents} registrados en total`}
           icon={<Users className="h-5 w-5 text-emerald-700" />}
+          to="/students"
         />
         <KpiCard
           title="Membresías vigentes"
           value={String(data.activeMemberships)}
           subtitle={`${data.expiredMemberships} vencidas en historial`}
           icon={<ClipboardList className="h-5 w-5 text-sky-700" />}
+          to="/students"
         />
         <KpiCard
           title="Por vencer (próximos 7 días)"
@@ -109,12 +111,14 @@ function TrainerOperationalDashboard() {
           subtitle="Requieren renovación manual"
           icon={<Clock className="h-5 w-5 text-amber-600" />}
           highlight={data.expiringIn7Days > 0 ? 'amber' : undefined}
+          to="/students?filter=EXPIRING"
         />
         <KpiCard
           title="Membresías con saldo pendiente"
           value={String(data.membershipsWithPendingBalanceCount)}
           subtitle="Con pagos parciales o pendientes"
           icon={<AlertTriangle className="h-5 w-5 text-amber-600" />}
+          to="/students?filter=PENDING_BALANCE"
         />
         <KpiCard
           title="Asistencias registradas hoy"
@@ -122,6 +126,7 @@ function TrainerOperationalDashboard() {
           subtitle="Registro opcional / parcial"
           icon={<CalendarCheck2 className="h-5 w-5 text-slate-600" />}
           badge="Parcial"
+          to="/attendance"
         />
       </div>
 
@@ -246,10 +251,11 @@ function OwnerDashboard() {
             <KpiCard
               title="Saldos pendientes"
               value={formatCLP(summary.pendingBalance)}
-              subtitle={`${summary.membershipsWithPendingBalanceCount} membresías · No sumado a ingresos`}
+              subtitle={`${summary.membershipsWithPendingBalanceCount} membresías · Clic para ver deudores`}
               icon={<CreditCard className="h-5 w-5 text-amber-600" />}
               highlight={summary.pendingBalance > 0 ? 'amber' : undefined}
               badge="Por cobrar"
+              to="/students?filter=PENDING_BALANCE"
             />
           </div>
 
@@ -259,26 +265,31 @@ function OwnerDashboard() {
               label="Alumnos activos"
               value={`${summary.activeStudents} / ${summary.totalStudents}`}
               icon={<Users className="h-4 w-4 text-emerald-700" />}
+              to="/students"
             />
             <MiniStat
               label="Membresías vigentes"
               value={String(summary.activeMemberships)}
               icon={<ClipboardList className="h-4 w-4 text-sky-700" />}
+              to="/students"
             />
             <MiniStat
               label="Por vencer (7 días)"
               value={String(summary.expiringIn7Days)}
               icon={<Clock className="h-4 w-4 text-amber-600" />}
+              to="/students?filter=EXPIRING"
             />
             <MiniStat
               label="Pases diarios vendidos"
               value={String(summary.dailyPassesSoldCount)}
               icon={<Ticket className="h-4 w-4 text-emerald-700" />}
+              to="/daily-passes"
             />
             <MiniStat
               label="Asistencias (parcial)"
               value={String(summary.registeredAttendancesCount)}
               icon={<CalendarCheck2 className="h-4 w-4 text-slate-600" />}
+              to="/attendance"
             />
           </div>
 
@@ -405,6 +416,7 @@ function KpiCard({
   icon,
   highlight,
   badge,
+  to,
 }: {
   title: string;
   value: string;
@@ -412,6 +424,7 @@ function KpiCard({
   icon: React.ReactNode;
   highlight?: 'emerald' | 'amber' | 'rose';
   badge?: string;
+  to?: string;
 }) {
   const valueClass =
     highlight === 'emerald'
@@ -422,8 +435,8 @@ function KpiCard({
           ? 'text-amber-700'
           : 'text-slate-900';
 
-  return (
-    <Card className="p-4">
+  const content = (
+    <Card className={`p-4 ${to ? 'transition hover:border-emerald-300 hover:shadow-sm' : ''}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -437,19 +450,27 @@ function KpiCard({
       </div>
     </Card>
   );
+
+  return to ? <Link to={to}>{content}</Link> : content;
 }
 
 function MiniStat({
   label,
   value,
   icon,
+  to,
 }: {
   label: string;
   value: string;
   icon: React.ReactNode;
+  to?: string;
 }) {
-  return (
-    <Card className="flex items-center justify-between gap-2 px-3.5 py-3">
+  const content = (
+    <Card
+      className={`flex items-center justify-between gap-2 px-3.5 py-3 ${
+        to ? 'transition hover:border-emerald-300 hover:shadow-sm' : ''
+      }`}
+    >
       <div>
         <p className="text-[11px] font-medium text-slate-500">{label}</p>
         <p className="mt-0.5 text-base font-bold text-slate-900">{value}</p>
@@ -457,6 +478,7 @@ function MiniStat({
       {icon}
     </Card>
   );
+  return to ? <Link to={to}>{content}</Link> : content;
 }
 
 function BreakdownRow({
