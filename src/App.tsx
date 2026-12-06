@@ -4,6 +4,9 @@ import { AuthProvider } from './context/AuthContext';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { AppLayout } from './components/layout/AppLayout';
 import { LoginPage } from './pages/Login/LoginPage';
+import { DashboardPage } from './pages/Dashboard/DashboardPage';
+import { StudentsPage } from './pages/Students/StudentsPage';
+import { StudentDetailPage } from './pages/Students/StudentDetailPage';
 import { ModulePlaceholder } from './components/common/ModulePlaceholder';
 
 const queryClient = new QueryClient({
@@ -25,24 +28,9 @@ export function App() {
 
             <Route element={<ProtectedRoute />}>
               <Route element={<AppLayout />}>
-                <Route
-                  path="/"
-                  element={
-                    <ModulePlaceholder
-                      title="Dashboard"
-                      description="Módulo en implementación en la Parte 2 de la Fase 8."
-                    />
-                  }
-                />
-                <Route
-                  path="/students"
-                  element={
-                    <ModulePlaceholder
-                      title="Alumnos"
-                      description="Módulo en implementación en la Parte 2 de la Fase 8."
-                    />
-                  }
-                />
+                <Route path="/" element={<DashboardPage />} />
+                <Route path="/students" element={<StudentsPage />} />
+                <Route path="/students/:id" element={<StudentDetailPage />} />
                 <Route
                   path="/memberships"
                   element={
