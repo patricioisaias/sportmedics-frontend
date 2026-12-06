@@ -80,11 +80,11 @@ export function PaymentsPage() {
     void queryClient.invalidateQueries({ queryKey: ['student'] });
   };
 
-  const handleExportCsv = async () => {
+  const handleExportExcel = async () => {
     setExporting(true);
     setFeedback(null);
     try {
-      await paymentService.exportCsv({
+      await paymentService.exportExcel({
         type: typeFilter,
         status: statusFilter,
         method: methodFilter,
@@ -111,9 +111,9 @@ export function PaymentsPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           {isOwner && (
-            <Button variant="secondary" size="sm" onClick={() => void handleExportCsv()} disabled={exporting}>
+            <Button variant="secondary" size="sm" onClick={() => void handleExportExcel()} disabled={exporting}>
               <Download className="h-4 w-4" />
-              {exporting ? 'Exportando...' : 'Exportar CSV'}
+              {exporting ? 'Generando...' : 'Exportar Excel (.xlsx)'}
             </Button>
           )}
           <Link to="/daily-passes">
@@ -128,7 +128,13 @@ export function PaymentsPage() {
         </div>
       </div>
 
-      {feedback && <FeedbackBanner tone={feedback.tone} message={feedback.message} />}
+      {feedback && (
+        <FeedbackBanner
+          tone={feedback.tone}
+          message={feedback.message}
+          onDismiss={() => setFeedback(null)}
+        />
+      )}
 
       {/* Filtros */}
       <Card className="p-4">

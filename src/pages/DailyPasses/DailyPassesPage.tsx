@@ -21,6 +21,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState, FeedbackBanner, LoadingState } from '../../components/ui/FeedbackBanner';
 import { Pagination } from '../../components/ui/Pagination';
+import { StudentCombobox } from '../../components/ui/StudentCombobox';
 import { VoidPaymentModal } from '../Payments/PaymentsPage';
 
 export function DailyPassesPage() {
@@ -123,7 +124,13 @@ export function DailyPassesPage() {
         </p>
       </div>
 
-      {feedback && <FeedbackBanner tone={feedback.tone} message={feedback.message} />}
+      {feedback && (
+        <FeedbackBanner
+          tone={feedback.tone}
+          message={feedback.message}
+          onDismiss={() => setFeedback(null)}
+        />
+      )}
 
       {/* Formulario rápido de venta */}
       <Card className="p-5">
@@ -194,18 +201,13 @@ export function DailyPassesPage() {
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">Alumno (opcional)</label>
-              <select
+              <StudentCombobox
+                students={studentsQuery.data?.content ?? []}
                 value={studentId}
-                onChange={(e) => setStudentId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-              >
-                <option value="">Sin ficha de alumno (venta anónima)</option>
-                {(studentsQuery.data?.content ?? []).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.firstName} {s.lastName} ({s.phone})
-                  </option>
-                ))}
-              </select>
+                onChange={setStudentId}
+                allowEmpty
+                emptyLabel="Sin ficha de alumno (venta anónima)"
+              />
             </div>
 
             <div>

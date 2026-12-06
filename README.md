@@ -30,9 +30,7 @@ Interfaz web administrativa y responsive para **Sportmedics**, un gimnasio local
 Si aún no lo tienes levantado, abre una terminal en `sportmedics-backend` y ejecuta:
 
 ```powershell
-docker compose up -d
-$env:SPRING_PROFILES_ACTIVE="dev,demo"
-.\mvnw.cmd spring-boot:run
+ 
 ```
 
 ### 2. Instalar dependencias e iniciar el frontend (en `sportmedics-frontend`)

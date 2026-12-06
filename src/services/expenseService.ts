@@ -33,7 +33,7 @@ export const expenseService = {
     });
   },
 
-  exportCsv(params: {
+  exportExcel(params: {
     category?: ExpenseCategory | '';
     fromDate?: string;
     toDate?: string;
@@ -43,6 +43,7 @@ export const expenseService = {
       fromDate: params.fromDate,
       toDate: params.toDate,
     });
-    return downloadFile(`/api/v1/expenses/export${qs}`, 'gastos-sportmedics.csv');
+    const today = new Date().toISOString().slice(0, 10);
+    return downloadFile(`/api/v1/expenses/export${qs}`, `sportmedics-gastos-${today}.xlsx`);
   },
 };

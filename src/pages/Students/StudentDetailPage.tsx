@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Ban,
   CalendarCheck2,
   CreditCard,
   Mail,
@@ -11,9 +12,11 @@ import {
   Phone,
   RefreshCw,
 } from 'lucide-react';
-import type { MembershipStatus, PaymentStatus, StudentStatus } from '../../types/api';
+import type { Membership, MembershipStatus, Payment, PaymentStatus, StudentStatus } from '../../types/api';
+import { useAuth } from '../../context/AuthContext';
 import { studentService, type StudentPayload } from '../../services/studentService';
 import { planService } from '../../services/planService';
+import { membershipService } from '../../services/membershipService';
 import { attendanceService } from '../../services/attendanceService';
 import { getErrorMessage } from '../../services/api';
 import {
@@ -31,16 +34,18 @@ import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState, FeedbackBanner, LoadingState } from '../../components/ui/FeedbackBanner';
+import { Modal } from '../../components/ui/Modal';
 import { Pagination } from '../../components/ui/Pagination';
 import { StudentFormModal } from './StudentFormModal';
 import { StudentMembershipModal, StudentQuickPayModal } from './StudentActionModals';
+import { VoidPaymentModal } from '../Payments/PaymentsPage';
 
 type DetailTab = 'memberships' | 'payments' | 'attendances';
 
-const STUDENT_TONE: Record<StudentStatus, BadgeTone> = {
-  ACTIVE: 'emerald',
-  INACTIVE: 'slate',
-  SUSPENDED: 'rose',
+const STATUS_PILL_CLASSES: Record<StudentStatus, string> = {
+  ACTIVE: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20',
+  INACTIVE: 'bg-slate-100 text-slate-700 ring-slate-500/20',
+  SUSPENDED: 'bg-rose-50 text-rose-800 ring-rose-600/20',
 };
 
 const MEMBERSHIP_TONE: Record<MembershipStatus, BadgeTone> = {
@@ -57,6 +62,7 @@ const PAYMENT_TONE: Record<PaymentStatus, BadgeTone> = {
 export function StudentDetailPage() {
   const { id } = useParams();
   const studentId = Number(id);
+  const { isOwner } = useAuth();
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<DetailTab>('memberships');
@@ -64,7 +70,9 @@ export function StudentDetailPage() {
   const [attendancesPage, setAttendancesPage] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
   const [membershipModalMode, setMembershipModalMode] = useState<'contract' | 'renew' | null>(null);
-  const [payOpen, setPayOpen] = useState(false);
+  const [payMembership, setPayMembership] = useState<Membership | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<Membership | null>(null);
+  const [voidTarget, setVoidTarget] = useState<Payment | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
 
   const studentQuery = useQuery({
@@ -134,6 +142,16 @@ export function StudentDetailPage() {
     onError: (err) => setFeedback({ tone: 'error', message: getErrorMessage(err) }),
   });
 
+  const cancelMutation = useMutation({
+    mutationFn: (membershipId: number) => membershipService.cancel(membershipId),
+    onSuccess: (cancelled) => {
+      invalidateAll();
+      setCancelTarget(null);
+      setFeedback({ tone: 'success', message: `Membresía #${cancelled.id} cancelada.` });
+    },
+    onError: (err) => setFeedback({ tone: 'error', message: getErrorMessage(err) }),
+  });
+
   if (studentQuery.isLoading) return <LoadingState label="Cargando ficha del alumno..." />;
   if (studentQuery.error || !studentQuery.data) {
     return (
@@ -150,6 +168,25 @@ export function StudentDetailPage() {
   const latest = student.latestMembership;
   const whatsappUrl = buildStudentWhatsAppUrl(student);
 
+  // Construye un objeto Student apuntando a la membresía específica elegida para pagar
+  const studentForSpecificPay = payMembership
+    ? {
+        ...student,
+        latestMembership: {
+          id: payMembership.id,
+          planId: payMembership.planId,
+          planNameSnapshot: payMembership.planNameSnapshot,
+          startDate: payMembership.startDate,
+          endDate: payMembership.endDate,
+          price: payMembership.price,
+          paidAmount: payMembership.paidAmount,
+          balance: payMembership.balance,
+          status: payMembership.status,
+          expiringSoon: false,
+        },
+      }
+    : null;
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -159,26 +196,20 @@ export function StudentDetailPage() {
         >
           <ArrowLeft className="h-4 w-4" /> Volver al listado
         </Link>
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={student.status}
-            disabled={statusMutation.isPending}
-            onChange={(e) => statusMutation.mutate(e.target.value as StudentStatus)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
-          >
-            <option value="ACTIVE">Estado: Activo</option>
-            <option value="INACTIVE">Estado: Inactivo</option>
-            <option value="SUSPENDED">Estado: Suspendido</option>
-          </select>
-          <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
-            <Pencil className="h-3.5 w-3.5" /> Editar ficha
-          </Button>
-        </div>
+        <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
+          <Pencil className="h-3.5 w-3.5" /> Editar ficha
+        </Button>
       </div>
 
-      {feedback && <FeedbackBanner tone={feedback.tone} message={feedback.message} />}
+      {feedback && (
+        <FeedbackBanner
+          tone={feedback.tone}
+          message={feedback.message}
+          onDismiss={() => setFeedback(null)}
+        />
+      )}
 
-      {/* Tarjeta principal del alumno + acciones rápidas */}
+      {/* Tarjeta principal del alumno */}
       <Card className="p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
@@ -186,9 +217,17 @@ export function StudentDetailPage() {
               <h1 className="text-xl font-bold text-slate-900">
                 {student.firstName} {student.lastName}
               </h1>
-              <Badge tone={STUDENT_TONE[student.status]}>
-                {STUDENT_STATUS_LABELS[student.status]}
-              </Badge>
+              <select
+                aria-label="Cambiar estado del alumno"
+                value={student.status}
+                disabled={statusMutation.isPending}
+                onChange={(e) => statusMutation.mutate(e.target.value as StudentStatus)}
+                className={`cursor-pointer rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_PILL_CLASSES[student.status]}`}
+              >
+                <option value="ACTIVE">Activo</option>
+                <option value="INACTIVE">Inactivo</option>
+                <option value="SUSPENDED">Suspendido</option>
+              </select>
             </div>
             <div className="mt-2 flex flex-wrap gap-4 text-sm text-slate-600">
               <span className="inline-flex items-center gap-1.5">
@@ -210,7 +249,21 @@ export function StudentDetailPage() {
 
           <div className="flex flex-wrap gap-2">
             {latest && latest.balance > 0 && (
-              <Button size="sm" onClick={() => setPayOpen(true)}>
+              <Button
+                size="sm"
+                onClick={() =>
+                  setPayMembership({
+                    ...latest,
+                    studentId: student.id,
+                    studentFullName: `${student.firstName} ${student.lastName}`,
+                    durationDays: 0,
+                    createdById: 0,
+                    createdByName: '',
+                    createdAt: '',
+                    updatedAt: '',
+                  })
+                }
+              >
                 <CreditCard className="h-3.5 w-3.5" />
                 Pagar ({formatCLP(latest.balance)})
               </Button>
@@ -245,7 +298,6 @@ export function StudentDetailPage() {
           </div>
         </div>
 
-        {/* Resumen rápido de membresía y saldo */}
         <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
           <div className="rounded-lg bg-slate-50 px-3.5 py-2.5">
             <p className="text-[11px] font-medium uppercase text-slate-500">Membresía actual</p>
@@ -280,7 +332,7 @@ export function StudentDetailPage() {
         </div>
       </Card>
 
-      {/* Pestañas de historial */}
+      {/* Pestañas */}
       <div className="border-b border-slate-200">
         <nav className="-mb-px flex gap-6">
           {(
@@ -323,6 +375,7 @@ export function StudentDetailPage() {
                     <th className="px-4 py-3">Pagado</th>
                     <th className="px-4 py-3">Saldo</th>
                     <th className="px-4 py-3">Estado</th>
+                    <th className="px-4 py-3 text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -348,6 +401,26 @@ export function StudentDetailPage() {
                         <Badge tone={MEMBERSHIP_TONE[m.status]}>
                           {MEMBERSHIP_STATUS_LABELS[m.status]}
                         </Badge>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1">
+                          {m.status !== 'CANCELLED' && m.balance > 0 && (
+                            <Button variant="secondary" size="sm" onClick={() => setPayMembership(m)}>
+                              <CreditCard className="h-3.5 w-3.5 text-emerald-700" />
+                              Pagar
+                            </Button>
+                          )}
+                          {m.status === 'ACTIVE' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setCancelTarget(m)}
+                              title="Cancelar membresía"
+                            >
+                              <Ban className="h-3.5 w-3.5 text-rose-600" />
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -376,6 +449,7 @@ export function StudentDetailPage() {
                       <th className="px-4 py-3">Monto</th>
                       <th className="px-4 py-3">Estado</th>
                       <th className="px-4 py-3">Registrado por</th>
+                      {isOwner && <th className="px-4 py-3 text-right">Acciones</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -390,11 +464,27 @@ export function StudentDetailPage() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-slate-600">{PAYMENT_METHOD_LABELS[p.method]}</td>
-                        <td className="px-4 py-3 font-semibold text-slate-900">{formatCLP(p.amount)}</td>
+                        <td
+                          className={`px-4 py-3 font-semibold ${
+                            p.status === 'VOIDED' ? 'text-slate-400 line-through' : 'text-slate-900'
+                          }`}
+                        >
+                          {formatCLP(p.amount)}
+                        </td>
                         <td className="px-4 py-3">
                           <Badge tone={PAYMENT_TONE[p.status]}>{PAYMENT_STATUS_LABELS[p.status]}</Badge>
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-500">{p.registeredByName}</td>
+                        {isOwner && (
+                          <td className="px-4 py-3 text-right">
+                            {p.status === 'VALID' && (
+                              <Button variant="ghost" size="sm" onClick={() => setVoidTarget(p)}>
+                                <Ban className="h-3.5 w-3.5 text-rose-600" />
+                                <span className="text-xs text-rose-700">Anular</span>
+                              </Button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -467,11 +557,47 @@ export function StudentDetailPage() {
       />
 
       <StudentQuickPayModal
-        student={payOpen ? student : null}
-        onClose={() => setPayOpen(false)}
+        student={studentForSpecificPay}
+        onClose={() => setPayMembership(null)}
         onSuccess={(msg) => {
           invalidateAll();
           setFeedback({ tone: 'success', message: msg });
+        }}
+      />
+
+      <Modal
+        open={cancelTarget !== null}
+        title="Cancelar membresía"
+        onClose={() => setCancelTarget(null)}
+      >
+        {cancelTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              ¿Confirmas cancelar <strong>{cancelTarget.planNameSnapshot}</strong> ({formatDate(cancelTarget.startDate)} –{' '}
+              {formatDate(cancelTarget.endDate)})? Se conservará en el historial sin borrar pagos.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setCancelTarget(null)}>
+                Volver
+              </Button>
+              <Button
+                variant="danger"
+                disabled={cancelMutation.isPending}
+                onClick={() => cancelMutation.mutate(cancelTarget.id)}
+              >
+                {cancelMutation.isPending ? 'Cancelando...' : 'Sí, cancelar'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <VoidPaymentModal
+        payment={voidTarget}
+        onClose={() => setVoidTarget(null)}
+        onSuccess={(voided) => {
+          invalidateAll();
+          setFeedback({ tone: 'success', message: `Pago #${voided.id} anulado correctamente.` });
         }}
       />
     </div>

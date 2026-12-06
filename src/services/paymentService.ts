@@ -59,7 +59,7 @@ export const paymentService = {
     });
   },
 
-  exportCsv(params: {
+  exportExcel(params: {
     type?: PaymentType | '';
     status?: PaymentStatus | '';
     method?: PaymentMethod | '';
@@ -73,6 +73,7 @@ export const paymentService = {
       fromDate: params.fromDate,
       toDate: params.toDate,
     });
-    return downloadFile(`/api/v1/payments/export${qs}`, 'pagos-sportmedics.csv');
+    const today = new Date().toISOString().slice(0, 10);
+    return downloadFile(`/api/v1/payments/export${qs}`, `sportmedics-pagos-${today}.xlsx`);
   },
 };

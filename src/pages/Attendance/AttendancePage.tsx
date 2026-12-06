@@ -10,6 +10,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState, FeedbackBanner, LoadingState } from '../../components/ui/FeedbackBanner';
 import { Pagination } from '../../components/ui/Pagination';
+import { StudentCombobox } from '../../components/ui/StudentCombobox';
 
 export function AttendancePage() {
   const queryClient = useQueryClient();
@@ -91,7 +92,13 @@ export function AttendancePage() {
         message="Registro parcial y opcional: no determina pagos ni vigencia de membresías, ni representa el total real de personas que ingresan al gimnasio."
       />
 
-      {feedback && <FeedbackBanner tone={feedback.tone} message={feedback.message} />}
+      {feedback && (
+        <FeedbackBanner
+          tone={feedback.tone}
+          message={feedback.message}
+          onDismiss={() => setFeedback(null)}
+        />
+      )}
 
       {/* Formulario rápido */}
       <Card className="p-5">
@@ -103,17 +110,11 @@ export function AttendancePage() {
         <form onSubmit={(e) => void handleRegister(e)} className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">Alumno *</label>
-            <select
+            <StudentCombobox
+              students={studentsQuery.data?.content ?? []}
               value={studentId}
-              onChange={(e) => setStudentId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              {(studentsQuery.data?.content ?? []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.firstName} {s.lastName} ({s.phone})
-                </option>
-              ))}
-            </select>
+              onChange={setStudentId}
+            />
           </div>
 
           <div>

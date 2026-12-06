@@ -1,4 +1,5 @@
-import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
+import { useEffect } from 'react';
+import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 
 type Tone = 'error' | 'success' | 'info' | 'warning';
 
@@ -12,15 +13,39 @@ const STYLES: Record<Tone, string> = {
 export function FeedbackBanner({
   tone = 'info',
   message,
+  onDismiss,
+  autoDismissMs,
 }: {
   tone?: Tone;
   message: string;
+  onDismiss?: () => void;
+  autoDismissMs?: number;
 }) {
+  useEffect(() => {
+    if (!onDismiss) return;
+    const ms = autoDismissMs ?? (tone === 'success' ? 5000 : 0);
+    if (ms <= 0) return;
+    const timer = setTimeout(onDismiss, ms);
+    return () => clearTimeout(timer);
+  }, [onDismiss, autoDismissMs, tone, message]);
+
   const Icon = tone === 'success' ? CheckCircle2 : tone === 'error' ? AlertCircle : Info;
   return (
-    <div className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm ${STYLES[tone]}`}>
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" />
-      <span>{message}</span>
+    <div className={`flex items-start justify-between gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm ${STYLES[tone]}`}>
+      <div className="flex items-start gap-2.5">
+        <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+        <span>{message}</span>
+      </div>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="rounded p-0.5 opacity-60 transition hover:opacity-100"
+          aria-label="Cerrar aviso"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      )}
     </div>
   );
 }

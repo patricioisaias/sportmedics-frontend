@@ -23,7 +23,11 @@ import { Pagination } from '../../components/ui/Pagination';
 const expenseSchema = z.object({
   description: z.string().trim().min(1, 'La descripción es obligatoria').max(255),
   category: z.enum(['RENT', 'UTILITIES', 'EQUIPMENT', 'MAINTENANCE', 'SALARIES', 'OTHER']),
-  amount: z.coerce.number().min(1, 'El monto debe ser mayor que cero'),
+  amount: z
+    .string()
+    .trim()
+    .min(1, 'El monto es obligatorio')
+    .refine((v) => !Number.isNaN(Number(v)) && Number(v) >= 1, 'El monto debe ser mayor que cero'),
   expenseDate: z.string().min(1, 'La fecha es obligatoria'),
 });
 
@@ -57,7 +61,7 @@ export function ExpensesPage() {
     defaultValues: {
       description: '',
       category: 'UTILITIES',
-      amount: 0,
+      amount: '',
       expenseDate: todayIso(),
     },
   });
@@ -80,7 +84,7 @@ export function ExpensesPage() {
       const created = await expenseService.register({
         description: values.description,
         category: values.category,
-        amount: values.amount,
+        amount: Number(values.amount),
         expenseDate: values.expenseDate,
       });
       void queryClient.invalidateQueries({ queryKey: ['expenses'] });
@@ -88,7 +92,7 @@ export function ExpensesPage() {
       reset({
         description: '',
         category: values.category,
-        amount: 0,
+        amount: '',
         expenseDate: todayIso(),
       });
       setFeedback({
@@ -100,11 +104,11 @@ export function ExpensesPage() {
     }
   };
 
-  const handleExportCsv = async () => {
+  const handleExportExcel = async () => {
     setExporting(true);
     setFeedback(null);
     try {
-      await expenseService.exportCsv({
+      await expenseService.exportExcel({
         category: categoryFilter,
         fromDate: fromDate || undefined,
         toDate: toDate || undefined,
@@ -127,13 +131,19 @@ export function ExpensesPage() {
             Registro y control de egresos del gimnasio (exclusivo para dueño)
           </p>
         </div>
-        <Button variant="secondary" onClick={() => void handleExportCsv()} disabled={exporting}>
+        <Button variant="secondary" onClick={() => void handleExportExcel()} disabled={exporting}>
           <Download className="h-4 w-4" />
-          {exporting ? 'Exportando...' : 'Exportar Excel (CSV)'}
+          {exporting ? 'Generando...' : 'Exportar Excel (.xlsx)'}
         </Button>
       </div>
 
-      {feedback && <FeedbackBanner tone={feedback.tone} message={feedback.message} />}
+      {feedback && (
+        <FeedbackBanner
+          tone={feedback.tone}
+          message={feedback.message}
+          onDismiss={() => setFeedback(null)}
+        />
+      )}
 
       {/* Formulario rápido */}
       <Card className="p-5">
@@ -175,6 +185,7 @@ export function ExpensesPage() {
               type="number"
               min={1}
               step="any"
+              placeholder="Ej. 45000"
               {...register('amount')}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />

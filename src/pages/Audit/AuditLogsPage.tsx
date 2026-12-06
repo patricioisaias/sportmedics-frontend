@@ -3,7 +3,16 @@ import { useQuery } from '@tanstack/react-query';
 import type { AuditAction } from '../../types/api';
 import { auditService } from '../../services/auditService';
 import { getErrorMessage } from '../../services/api';
-import { AUDIT_ACTION_LABELS, formatDateTime } from '../../utils/format';
+import {
+  AUDIT_ACTION_LABELS,
+  EXPENSE_CATEGORY_LABELS,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_TYPE_LABELS,
+  STUDENT_STATUS_LABELS,
+  formatCLP,
+  formatDate,
+  formatDateTime,
+} from '../../utils/format';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -24,14 +33,97 @@ const ENTITIES = [
 
 const ACTIONS = Object.keys(AUDIT_ACTION_LABELS) as AuditAction[];
 
+const DETAIL_KEY_LABELS: Record<string, string> = {
+  username: 'Usuario',
+  role: 'Rol',
+  fullName: 'Nombre',
+  phone: 'Teléfono',
+  status: 'Estado',
+  previousFullName: 'Nombre anterior',
+  newFullName: 'Nuevo nombre',
+  previousPhone: 'Teléfono anterior',
+  newPhone: 'Nuevo teléfono',
+  previousRole: 'Rol anterior',
+  newRole: 'Nuevo rol',
+  previousStatus: 'Estado anterior',
+  newStatus: 'Nuevo estado',
+  previousActive: 'Activo antes',
+  newActive: 'Activo ahora',
+  passwordReset: 'Contraseña restablecida',
+  bootstrap: 'Bootstrap inicial',
+  name: 'Plan',
+  previousName: 'Nombre anterior',
+  newName: 'Nuevo nombre',
+  durationDays: 'Duración (días)',
+  previousDurationDays: 'Duración anterior',
+  newDurationDays: 'Nueva duración',
+  price: 'Precio acordado',
+  previousPrice: 'Precio anterior',
+  newPrice: 'Nuevo precio',
+  catalogPrice: 'Precio catálogo',
+  scholarship: 'Becado',
+  studentId: 'Alumno #',
+  planId: 'Plan #',
+  membershipId: 'Membresía #',
+  previousMembershipId: 'Membresía anterior #',
+  dailyPassPlanId: 'Pase diario #',
+  planNameSnapshot: 'Plan',
+  startDate: 'Inicio',
+  endDate: 'Término',
+  type: 'Tipo',
+  amount: 'Monto',
+  method: 'Método',
+  remainingBalanceAfter: 'Saldo restante',
+  validOn: 'Válido para',
+  reason: 'Motivo',
+  category: 'Categoría',
+  expenseDate: 'Fecha gasto',
+  attendedAt: 'Fecha visita',
+};
+
+const MONEY_KEYS = new Set([
+  'price',
+  'previousPrice',
+  'newPrice',
+  'catalogPrice',
+  'amount',
+  'remainingBalanceAfter',
+]);
+
+const DATE_KEYS = new Set(['startDate', 'endDate', 'validOn', 'expenseDate']);
+
+function formatDetailValue(key: string, value: unknown): string {
+  if (typeof value === 'boolean') return value ? 'Sí' : 'No';
+  const str = String(value);
+  if (MONEY_KEYS.has(key) && !Number.isNaN(Number(str))) return formatCLP(str);
+  if (DATE_KEYS.has(key)) return formatDate(str);
+  if (key === 'attendedAt') return formatDateTime(str);
+  if (key === 'method' && str in PAYMENT_METHOD_LABELS) {
+    return PAYMENT_METHOD_LABELS[str as keyof typeof PAYMENT_METHOD_LABELS];
+  }
+  if (key === 'type' && str in PAYMENT_TYPE_LABELS) {
+    return PAYMENT_TYPE_LABELS[str as keyof typeof PAYMENT_TYPE_LABELS];
+  }
+  if (key === 'category' && str in EXPENSE_CATEGORY_LABELS) {
+    return EXPENSE_CATEGORY_LABELS[str as keyof typeof EXPENSE_CATEGORY_LABELS];
+  }
+  if ((key === 'status' || key === 'previousStatus' || key === 'newStatus') && str in STUDENT_STATUS_LABELS) {
+    return STUDENT_STATUS_LABELS[str as keyof typeof STUDENT_STATUS_LABELS];
+  }
+  return str;
+}
+
 function formatDetails(raw: string | null): string {
   if (!raw) return '—';
   try {
     const parsed = JSON.parse(raw) as unknown;
-    const obj = typeof parsed === 'string' ? (JSON.parse(parsed) as Record<string, unknown>) : (parsed as Record<string, unknown>);
+    const obj =
+      typeof parsed === 'string'
+        ? (JSON.parse(parsed) as Record<string, unknown>)
+        : (parsed as Record<string, unknown>);
     if (obj && typeof obj === 'object') {
       return Object.entries(obj)
-        .map(([k, v]) => `${k}: ${String(v)}`)
+        .map(([k, v]) => `${DETAIL_KEY_LABELS[k] ?? k}: ${formatDetailValue(k, v)}`)
         .join(' · ');
     }
     return String(parsed);

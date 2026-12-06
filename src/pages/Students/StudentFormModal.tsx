@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -7,7 +7,7 @@ import type { StudentPayload } from '../../services/studentService';
 import { membershipService } from '../../services/membershipService';
 import { paymentService } from '../../services/paymentService';
 import { getErrorMessage } from '../../services/api';
-import { formatCLP, todayIso } from '../../utils/format';
+import { formatCLP, formatDate, todayIso } from '../../utils/format';
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
 import { FeedbackBanner } from '../../components/ui/FeedbackBanner';
@@ -28,6 +28,14 @@ const studentSchema = z.object({
 type StudentFormValues = z.infer<typeof studentSchema>;
 type PricingMode = 'catalog' | 'discount' | 'scholarship';
 
+function computeInclusiveEndDate(startDateIso: string, durationDays: number): string | null {
+  const [y, m, d] = startDateIso.split('-').map(Number);
+  if (!y || !m || !d || durationDays <= 0) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + durationDays - 1);
+  return dt.toISOString().slice(0, 10);
+}
+
 interface StudentFormModalProps {
   open: boolean;
   student: Student | null;
@@ -46,8 +54,8 @@ export function StudentFormModal({
   onQuickOnboardingComplete,
 }: StudentFormModalProps) {
   const [serverError, setServerError] = useState<string | null>(null);
+  const createdStudentRef = useRef<Student | null>(null);
 
-  // Alta rápida opcional al crear alumno nuevo
   const [assignMembership, setAssignMembership] = useState(false);
   const [planId, setPlanId] = useState('');
   const [pricingMode, setPricingMode] = useState<PricingMode>('catalog');
@@ -60,6 +68,7 @@ export function StudentFormModal({
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<StudentFormValues>({
     resolver: zodResolver(studentSchema),
@@ -73,9 +82,37 @@ export function StudentFormModal({
     },
   });
 
+  const watchedRegDate = watch('registrationDate') || todayIso();
+
+  const selectedPlan = useMemo(
+    () => plans.find((p) => String(p.id) === planId) ?? null,
+    [plans, planId],
+  );
+
+  const effectivePrice = useMemo(() => {
+    if (pricingMode === 'scholarship') return 0;
+    if (pricingMode === 'discount') {
+      const parsed = Number(discountPrice);
+      return Number.isNaN(parsed) || parsed < 0 ? 0 : parsed;
+    }
+    return selectedPlan?.price ?? 0;
+  }, [pricingMode, discountPrice, selectedPlan]);
+
+  const previewEndDate =
+    assignMembership && selectedPlan
+      ? computeInclusiveEndDate(watchedRegDate, selectedPlan.durationDays)
+      : null;
+
+  const parsedFirstPayment = Number(paymentAmount);
+  const resultingBalance =
+    registerFirstPayment && !Number.isNaN(parsedFirstPayment)
+      ? effectivePrice - parsedFirstPayment
+      : effectivePrice;
+
   useEffect(() => {
     if (open) {
       setServerError(null);
+      createdStudentRef.current = null;
       reset({
         firstName: student?.firstName ?? '',
         lastName: student?.lastName ?? '',
@@ -102,29 +139,71 @@ export function StudentFormModal({
     }
   };
 
+  const handlePricingModeChange = (mode: PricingMode) => {
+    setPricingMode(mode);
+    if (mode === 'scholarship') {
+      setRegisterFirstPayment(false);
+      setPaymentAmount('0');
+    } else if (mode === 'catalog') {
+      setPaymentAmount(selectedPlan ? String(selectedPlan.price) : '');
+    } else {
+      setPaymentAmount(discountPrice);
+    }
+  };
+
   const onSubmit = async (values: StudentFormValues) => {
     setServerError(null);
+
+    // Validación previa de alta rápida antes de persistir el alumno (evita creaciones parciales)
+    let agreedPrice: number | null = null;
+    if (!student && assignMembership) {
+      if (!planId) {
+        setServerError('Selecciona un plan activo para contratar la membresía');
+        return;
+      }
+      if (pricingMode === 'scholarship') {
+        agreedPrice = 0;
+      } else if (pricingMode === 'discount') {
+        const parsed = Number(discountPrice);
+        if (!discountPrice.trim() || Number.isNaN(parsed) || parsed < 0) {
+          setServerError('Ingresa un precio acordado válido (mayor o igual a 0)');
+          return;
+        }
+        agreedPrice = parsed;
+      }
+
+      if (registerFirstPayment && effectivePrice > 0) {
+        const parsedPay = Number(paymentAmount);
+        if (!paymentAmount.trim() || Number.isNaN(parsedPay) || parsedPay <= 0) {
+          setServerError('El monto del pago inicial debe ser mayor que cero');
+          return;
+        }
+        if (parsedPay > effectivePrice) {
+          setServerError(
+            `El pago inicial (${formatCLP(parsedPay)}) no puede superar el precio acordado (${formatCLP(effectivePrice)})`,
+          );
+          return;
+        }
+      }
+    }
+
     try {
-      const saved = await onSave({
-        firstName: values.firstName,
-        lastName: values.lastName,
-        phone: values.phone,
-        email: values.email.trim() || null,
-        registrationDate: values.registrationDate || null,
-        notes: values.notes?.trim() || null,
-      });
+      const saved =
+        createdStudentRef.current ??
+        (await onSave({
+          firstName: values.firstName,
+          lastName: values.lastName,
+          phone: values.phone,
+          email: values.email.trim() || null,
+          registrationDate: values.registrationDate || null,
+          notes: values.notes?.trim() || null,
+        }));
+
+      if (!student) {
+        createdStudentRef.current = saved;
+      }
 
       if (!student && assignMembership && planId) {
-        let agreedPrice: number | null = null;
-        if (pricingMode === 'scholarship') {
-          agreedPrice = 0;
-        } else if (pricingMode === 'discount') {
-          const parsed = Number(discountPrice);
-          if (!Number.isNaN(parsed) && parsed >= 0) {
-            agreedPrice = parsed;
-          }
-        }
-
         const membership = await membershipService.create({
           studentId: saved.id,
           planId: Number(planId),
@@ -136,16 +215,14 @@ export function StudentFormModal({
 
         if (registerFirstPayment && membership.price > 0) {
           const parsedPay = Number(paymentAmount);
-          if (!Number.isNaN(parsedPay) && parsedPay > 0) {
-            await paymentService.register({
-              type: 'MEMBERSHIP',
-              membershipId: membership.id,
-              amount: parsedPay,
-              method: paymentMethod,
-              description: 'Pago inicial de inscripción',
-            });
-            extraMsg += ` Pago de ${formatCLP(parsedPay)} registrado.`;
-          }
+          await paymentService.register({
+            type: 'MEMBERSHIP',
+            membershipId: membership.id,
+            amount: parsedPay,
+            method: paymentMethod,
+            description: 'Pago inicial de inscripción',
+          });
+          extraMsg += ` Pago de ${formatCLP(parsedPay)} registrado.`;
         }
         onQuickOnboardingComplete?.(extraMsg);
       }
@@ -160,7 +237,7 @@ export function StudentFormModal({
     <Modal open={open} title={student ? 'Editar alumno' : 'Nuevo alumno'} onClose={onClose}>
       {serverError && (
         <div className="mb-4">
-          <FeedbackBanner tone="error" message={serverError} />
+          <FeedbackBanner tone="error" message={serverError} onDismiss={() => setServerError(null)} />
         </div>
       )}
 
@@ -225,7 +302,7 @@ export function StudentFormModal({
           />
         </div>
 
-        {/* Alta rápida: asignar membresía y primer pago al crear alumno */}
+        {/* Alta rápida */}
         {!student && plans.length > 0 && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3.5">
             <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-emerald-900">
@@ -240,17 +317,25 @@ export function StudentFormModal({
 
             {assignMembership && (
               <div className="mt-3 space-y-3">
-                <select
-                  value={planId}
-                  onChange={(e) => handlePlanChange(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
-                >
-                  {plans.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} — {p.durationDays} días ({formatCLP(p.price)})
-                    </option>
-                  ))}
-                </select>
+                <div>
+                  <select
+                    value={planId}
+                    onChange={(e) => handlePlanChange(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                  >
+                    {plans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} — {p.durationDays} días ({formatCLP(p.price)})
+                      </option>
+                    ))}
+                  </select>
+                  {previewEndDate && (
+                    <p className="mt-1 text-[11px] text-slate-600">
+                      Vigencia: <strong>{formatDate(watchedRegDate)}</strong> al{' '}
+                      <strong>{formatDate(previewEndDate)}</strong>
+                    </p>
+                  )}
+                </div>
 
                 <div className="grid grid-cols-3 gap-2">
                   {(
@@ -263,10 +348,7 @@ export function StudentFormModal({
                     <button
                       key={m}
                       type="button"
-                      onClick={() => {
-                        setPricingMode(m);
-                        if (m === 'scholarship') setRegisterFirstPayment(false);
-                      }}
+                      onClick={() => handlePricingModeChange(m)}
                       className={`rounded-lg border px-2 py-1.5 text-xs font-medium ${
                         pricingMode === m
                           ? 'border-emerald-700 bg-white text-emerald-800'
@@ -293,7 +375,11 @@ export function StudentFormModal({
                   />
                 )}
 
-                {pricingMode !== 'scholarship' && (
+                {pricingMode === 'scholarship' ? (
+                  <p className="text-xs text-sky-700">
+                    Becado: precio acordado $0 y saldo inicial $0 (no figurará como deudor).
+                  </p>
+                ) : (
                   <div className="pt-1">
                     <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
                       <input
@@ -305,27 +391,41 @@ export function StudentFormModal({
                       Registrar pago inicial ahora
                     </label>
                     {registerFirstPayment && (
-                      <div className="mt-2 grid grid-cols-2 gap-2">
-                        <input
-                          type="number"
-                          min={1}
-                          step="any"
-                          value={paymentAmount}
-                          onChange={(e) => setPaymentAmount(e.target.value)}
-                          placeholder="Monto CLP"
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-                        />
-                        <select
-                          value={paymentMethod}
-                          onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-                        >
-                          <option value="BANK_TRANSFER">Transferencia</option>
-                          <option value="CASH">Efectivo</option>
-                          <option value="CARD">Tarjeta</option>
-                          <option value="OTHER">Otro</option>
-                        </select>
-                      </div>
+                      <>
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <input
+                            type="number"
+                            min={1}
+                            max={effectivePrice > 0 ? effectivePrice : undefined}
+                            step="any"
+                            value={paymentAmount}
+                            onChange={(e) => setPaymentAmount(e.target.value)}
+                            placeholder="Monto CLP"
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                          />
+                          <select
+                            value={paymentMethod}
+                            onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                          >
+                            <option value="BANK_TRANSFER">Transferencia</option>
+                            <option value="CASH">Efectivo</option>
+                            <option value="CARD">Tarjeta</option>
+                            <option value="OTHER">Otro</option>
+                          </select>
+                        </div>
+                        <p className="mt-1.5 text-[11px] font-medium text-slate-600">
+                          {resultingBalance < 0 ? (
+                            <span className="text-rose-600">El pago supera el precio acordado.</span>
+                          ) : resultingBalance === 0 ? (
+                            <span className="text-emerald-700">Quedará al día (saldo $0).</span>
+                          ) : (
+                            <span className="text-amber-700">
+                              Quedará saldo pendiente: {formatCLP(resultingBalance)}
+                            </span>
+                          )}
+                        </p>
+                      </>
                     )}
                   </div>
                 )}

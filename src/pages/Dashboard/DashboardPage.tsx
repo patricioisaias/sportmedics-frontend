@@ -444,7 +444,10 @@ function KpiCard({
             {badge && <Badge tone={highlight === 'amber' ? 'amber' : 'slate'}>{badge}</Badge>}
           </div>
           <p className={`mt-1.5 text-2xl font-bold tracking-tight ${valueClass}`}>{value}</p>
-          <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
+          <p className="mt-1 text-xs text-slate-500">
+            {subtitle}
+            {to && <span className="ml-1.5 font-medium text-emerald-700">Ver →</span>}
+          </p>
         </div>
         <div className="rounded-lg bg-slate-50 p-2">{icon}</div>
       </div>

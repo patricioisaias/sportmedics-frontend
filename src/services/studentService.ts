@@ -38,7 +38,7 @@ export const studentService = {
     return apiRequest<PagedResponse<Student>>(`/api/v1/students${qs}`);
   },
 
-  exportCsv(params: {
+  exportExcel(params: {
     query?: string;
     status?: StudentStatus | '';
     membershipFilter?: StudentOperationalFilter | '';
@@ -50,7 +50,8 @@ export const studentService = {
       membershipFilter: params.membershipFilter,
       sort: params.sort,
     });
-    return downloadFile(`/api/v1/students/export${qs}`, 'alumnos-sportmedics.csv');
+    const today = new Date().toISOString().slice(0, 10);
+    return downloadFile(`/api/v1/students/export${qs}`, `sportmedics-alumnos-${today}.xlsx`);
   },
 
   findById(id: number): Promise<Student> {
